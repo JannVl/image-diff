@@ -10,7 +10,9 @@ db.exec(`
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         result TEXT,
-        error TEXT
+        error TEXT,
+        started_at TEXT,
+        finished_at TEXT
     )
 `);
 
