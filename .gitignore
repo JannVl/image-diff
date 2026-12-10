@@ -1,0 +1,11 @@
+node_modules/
+*.log
+*.pid
+*.db
+*.backup
+server.backup.mjs
+queue.mjs.backup
+worker-process.mjs.backup
+server.before-queue.mjs
+image-diff-submission.tar.gz
+image-diff-submission.tar.gz.sha256

@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск различий между изображениями</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 750px;
+      margin: 40px auto;
+      padding: 20px;
+      background: #f3f5f8;
+      color: #222;
+    }
+    h1 { font-size: 26px; }
+    .panel {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+    }
+    label { display: block; margin-top: 18px; }
+    input, button { margin-top: 8px; }
+    button {
+      padding: 12px 20px;
+      background: #2459a6;
+      color: white;
+      border: 0;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:disabled {
+      background: #888;
+      cursor: wait;
+    }
+    pre {
+      white-space: pre-wrap;
+      background: #eef1f5;
+      padding: 15px;
+    }
+    a { color: #2459a6; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h1>Поиск различий между изображениями</h1>
+    <p>Загрузите два PNG-изображения одинакового размера.</p>
+
+    <form id="form">
+      <label>Первое изображение:
+        <input type="file" name="images" accept="image/png" required>
+      </label>
+
+      <label>Второе изображение:
+        <input type="file" name="images" accept="image/png" required>
+      </label>
+
+      <label>Порог различия (0–255):
+        <input type="number" name="threshold"
+               min="0" max="255" value="0" required>
+      </label>
+
+      <button id="submitButton" type="submit">Сравнить изображения</button>
+    </form>
+
+    <h2>Результат</h2>
+    <div id="status">Ожидание загрузки изображений.</div>
+    <pre id="report"></pre>
+    <div id="links"></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('form');
+    const status = document.getElementById('status');
+    const report = document.getElementById('report');
+    const links = document.getElementById('links');
+    const submitButton = document.getElementById('submitButton');
+
+    const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      report.textContent = '';
+      links.textContent = '';
+
+      const files = form.querySelectorAll('input[type="file"]');
+
+      if (!files[0].files[0] || !files[1].files[0]) {
+        status.textContent = 'Выберите оба изображения.';
+        return;
+      }
+
+      submitButton.disabled = true;
+
+      try {
+        status.textContent = 'Загрузка изображений...';
+
+        const data = new FormData();
+        data.append('files', files[0].files[0]);
+        data.append('files', files[1].files[0]);
+        data.append('params', JSON.stringify({
+          threshold: Number(form.threshold.value)
+        }));
+
+        const response = await fetch('/api/jobs', {
+          method: 'POST',
+          body: data
+        });
+
+        const job = await response.json();
+
+        if (!response.ok) {
+          throw new Error(job.error || 'Ошибка загрузки');
+        }
+
+        status.textContent = 'Задание принято. Ожидание обработки...';
+
+        let completed = false;
+
+        for (let attempt = 0; attempt < 120; attempt++) {
+          await sleep(1000);
+
+          const statusResponse = await fetch('/api/jobs/' + encodeURIComponent(job.id));
+          const current = await statusResponse.json();
+
+          if (!statusResponse.ok) {
+            throw new Error(current.error || 'Не удалось получить статус');
+          }
+
+          if (current.state === 'succeeded') {
+            status.textContent = 'Сравнение успешно завершено!';
+
+            const reportResult = current.results.find(item => item.name === 'report.json');
+            const diffResult = current.results.find(item => item.name === 'diff.png');
+
+            if (reportResult) {
+              const reportResponse = await fetch(reportResult.url);
+              if (!reportResponse.ok) throw new Error('Не удалось получить отчёт');
+              const reportData = await reportResponse.json();
+              report.textContent = JSON.stringify(reportData, null, 2);
+            }
+
+            links.innerHTML = '';
+            if (diffResult) {
+              const a = document.createElement('a');
+              a.href = diffResult.url;
+              a.target = '_blank';
+              a.textContent = 'Открыть diff.png';
+              links.appendChild(a);
+            }
+
+            if (reportResult) {
+              const a = document.createElement('a');
+              a.href = reportResult.url;
+              a.target = '_blank';
+              a.textContent = 'Открыть report.json';
+              const paragraph = document.createElement('p');
+              paragraph.appendChild(a);
+              links.appendChild(paragraph);
+            }
+
+            completed = true;
+            break;
+          }
+
+          if (current.state === 'failed') {
+            throw new Error(current.error?.message || 'Ошибка обработки изображений');
+          }
+
+          status.textContent = 'Статус задания: ' + current.state;
+        }
+
+        if (!completed) {
+          throw new Error('Время ожидания обработки истекло.');
+        }
+
+      } catch (error) {
+        status.textContent = 'Ошибка: ' + error.message;
+      } finally {
+        submitButton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
