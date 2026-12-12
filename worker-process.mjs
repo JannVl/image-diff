@@ -5,8 +5,12 @@ import fs from 'node:fs/promises';
 
 const jobsDirectory = path.resolve('jobs');
 
-db.exec("PRAGMA busy_timeout = 5000;");
-db.exec("UPDATE jobs SET status = 'queued', started_at = NULL, finished_at = NULL, updated_at = datetime('now') WHERE status = 'processing';");
+try {
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec("UPDATE jobs SET status = 'queued', started_at = NULL, finished_at = NULL, updated_at = datetime('now') WHERE status = 'processing';");
+} catch (err) {
+    console.warn("База данных еще не готова, ожидаем...", err.message);
+}
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
